@@ -1,0 +1,215 @@
+program BSTFromJSON;
+
+uses
+  SysUtils, Classes;
+
+type
+  PNode = ^TNode;
+  TNode = record
+    id: Integer;
+    first_name: string;
+    last_name: string;
+    email: string;
+    left, right: PNode;
+  end;
+
+  TPerson = record
+    id: Integer;
+    first_name: string;
+    last_name: string;
+    email: string;
+  end;
+
+var
+  root: PNode = nil;
+
+// Función para crear un nuevo nodo
+function CreateNode(id: Integer; first_name, last_name, email: string): PNode;
+var
+  newNode: PNode;
+begin
+  New(newNode);
+  newNode^.id := id;
+  newNode^.first_name := first_name;
+  newNode^.last_name := last_name;
+  newNode^.email := email;
+  newNode^.left := nil;
+  newNode^.right := nil;
+  CreateNode := newNode;
+end;
+
+// Procedimiento para insertar un nodo en el árbol BST
+procedure InsertNode(var node: PNode; id: Integer; first_name, last_name, email: string);
+begin
+  if node = nil then
+  begin
+    node := CreateNode(id, first_name, last_name, email);
+  end
+  else if id < node^.id then
+  begin
+    InsertNode(node^.left, id, first_name, last_name, email);
+  end
+  else if id > node^.id then
+  begin
+    InsertNode(node^.right, id, first_name, last_name, email);
+  end;
+  // Si id es igual, no hacemos nada (no duplicados)
+end;
+
+// Función para parsear el JSON (solución básica)
+procedure ParseJSONAndBuildTree(const jsonStr: string);
+var
+  i, start, endPos: Integer;
+  tempStr, field, value: string;
+  person: TPerson;
+  inField, inValue: Boolean;
+begin
+  i := 1;
+  while i <= Length(jsonStr) do
+  begin
+    // Buscar inicio de un objeto
+    if (jsonStr[i] = '{') then
+    begin
+      // Inicializar persona
+      person.id := 0;
+      person.first_name := '';
+      person.last_name := '';
+      person.email := '';
+      
+      // Parsear campos del objeto
+      while (i <= Length(jsonStr)) and (jsonStr[i] <> '}') do
+      begin
+        // Buscar campo
+        if (jsonStr[i] = '"') then
+        begin
+          start := i + 1;
+          Inc(i);
+          while (i <= Length(jsonStr)) and (jsonStr[i] <> '"') do
+            Inc(i);
+          endPos := i - 1;
+          field := Copy(jsonStr, start, endPos - start + 1);
+          Inc(i);
+          
+          // Buscar valor
+          while (i <= Length(jsonStr)) and (jsonStr[i] <> '"') and (jsonStr[i] <> ':') do
+            Inc(i);
+          
+          if (i <= Length(jsonStr)) and (jsonStr[i] = '"') then
+          begin
+            Inc(i);
+            start := i;
+            while (i <= Length(jsonStr)) and (jsonStr[i] <> '"') do
+              Inc(i);
+            endPos := i - 1;
+            value := Copy(jsonStr, start, endPos - start + 1);
+            Inc(i);
+            
+            // Asignar valor al campo correspondiente
+            if field = 'id' then
+              person.id := StrToIntDef(value, 0)
+            else if field = 'first_name' then
+              person.first_name := value
+            else if field = 'last_name' then
+              person.last_name := value
+            else if field = 'email' then
+              person.email := value;
+          end
+          else if (i <= Length(jsonStr)) and (jsonStr[i] in ['0'..'9']) then
+          begin
+            start := i;
+            while (i <= Length(jsonStr)) and (jsonStr[i] in ['0'..'9']) do
+              Inc(i);
+            endPos := i - 1;
+            value := Copy(jsonStr, start, endPos - start + 1);
+            person.id := StrToIntDef(value, 0);
+          end;
+        end
+        else
+        begin
+          Inc(i);
+        end;
+      end;
+      
+      // Insertar persona en el árbol
+      if person.id > 0 then
+        InsertNode(root, person.id, person.first_name, person.last_name, person.email);
+    end
+    else
+    begin
+      Inc(i);
+    end;
+  end;
+end;
+
+// Procedimiento para generar el código Graphviz
+procedure GenerateGraphviz(node: PNode; var output: TStringList);
+begin
+  if node = nil then
+    Exit;
+  
+  // Agregar el nodo actual
+  output.Add('  ' + IntToStr(node^.id) + ' [label="' + IntToStr(node^.id) + ': ' + node^.first_name + ' ' + node^.last_name + '"];');
+  
+  // Agregar conexiones con hijos
+  if node^.left <> nil then
+    output.Add('  ' + IntToStr(node^.id) + ' -> ' + IntToStr(node^.left^.id) + ';');
+  
+  if node^.right <> nil then
+    output.Add('  ' + IntToStr(node^.id) + ' -> ' + IntToStr(node^.right^.id) + ';');
+  
+  // Recorrer hijos
+  GenerateGraphviz(node^.left, output);
+  GenerateGraphviz(node^.right, output);
+end;
+
+// Procedimiento para liberar la memoria del árbol
+procedure FreeTree(node: PNode);
+begin
+  if node <> nil then
+  begin
+    FreeTree(node^.left);
+    FreeTree(node^.right);
+    Dispose(node);
+  end;
+end;
+
+// Programa principal
+var
+  jsonStr: string;
+  jsonFile: TextFile;
+  graphvizOutput: TStringList;
+  dotFile: TextFile;
+begin
+  // Leer el archivo JSON
+  AssignFile(jsonFile, 'datos.json');
+  Reset(jsonFile);
+  jsonStr := '';
+  while not EOF(jsonFile) do
+  begin
+    ReadLn(jsonFile, jsonStr);
+    jsonStr := jsonStr + #10;
+  end;
+  CloseFile(jsonFile);
+  
+  // Parsear JSON y construir árbol
+  ParseJSONAndBuildTree(jsonStr);
+  
+  // Generar salida Graphviz
+  graphvizOutput := TStringList.Create;
+  graphvizOutput.Add('digraph BST {');
+  GenerateGraphviz(root, graphvizOutput);
+  graphvizOutput.Add('}');
+  
+  // Guardar archivo .dot
+  AssignFile(dotFile, 'arbol.dot');
+  Rewrite(dotFile);
+  WriteLn(dotFile, graphvizOutput.Text);
+  CloseFile(dotFile);
+  
+  // Liberar memoria
+  graphvizOutput.Free;
+  FreeTree(root);
+  
+  WriteLn('Árbol BST generado correctamente.');
+  WriteLn('Ejecuta: dot -Tpdf arbol.dot -o arbol.pdf');
+end.
